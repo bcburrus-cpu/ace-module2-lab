@@ -13,10 +13,59 @@ import { challenges } from '../data/datacache'
 import * as security from '../lib/insecurity'
 import * as utils from '../lib/utils'
 
+function isSafePayload (payload: string): boolean {
+  // Check for forbidden characters to prevent property/prototype/constructor access,
+  // string literals, string templating, unicode/hex escaping, etc.
+  const forbiddenChars = ['.', '[', ']', "'", '"', '`', '\\', '$']
+  for (const char of forbiddenChars) {
+    if (payload.includes(char)) {
+      return false
+    }
+  }
+
+  // Check for forbidden keywords (case-insensitive) to block any potential global references
+  const forbiddenKeywords = [
+    'this',
+    'arguments',
+    'global',
+    'process',
+    'require',
+    'module',
+    'import',
+    'constructor',
+    'prototype',
+    '__proto__',
+    'eval',
+    'function',
+    'exec',
+    'spawn',
+    'child_process',
+    'os',
+    'fs',
+    'path',
+    'globalthis'
+  ]
+
+  const lowerPayload = payload.toLowerCase()
+  for (const keyword of forbiddenKeywords) {
+    if (lowerPayload.includes(keyword)) {
+      return false
+    }
+  }
+
+  return true
+}
+
 export function b2bOrder () {
   return ({ body }: Request, res: Response, next: NextFunction) => {
     if (utils.isChallengeEnabled(challenges.rceChallenge) || utils.isChallengeEnabled(challenges.rceOccupyChallenge)) {
-      const orderLinesData = body.orderLinesData || ''
+      const orderLinesData = typeof body.orderLinesData === 'string' ? body.orderLinesData : ''
+      if (!isSafePayload(orderLinesData)) {
+        res.status(400)
+        next(new Error('Blocked dangerous payload.'))
+        return
+      }
+
       try {
         const sandbox = { safeEval, orderLinesData }
         vm.createContext(sandbox)
